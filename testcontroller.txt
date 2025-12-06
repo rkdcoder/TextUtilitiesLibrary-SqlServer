@@ -1,0 +1,439 @@
+using Microsoft.AspNetCore.Mvc;
+using System.Data.SqlTypes;
+using System.Text.Json;
+using TesteDll.Models;
+using TextUtilitiesLibrary;
+
+
+[ApiController]
+[Route("[controller]/[action]")]
+public class UtilitiesController : ControllerBase
+{
+    // ---------------------------------------------------------
+    //  Helper para processar o retorno IEnumerable da DLL
+    // ---------------------------------------------------------
+    private IActionResult ProcessResult(System.Collections.IEnumerable resultEnumeration)
+    {
+        // O retorno da DLL é um IEnumerable de objetos de uma classe PRIVADA.
+        // Dynamic falha aqui por proteção de acesso entre assemblies.
+        // A solução é usar Reflection para extrair os valores.
+
+        foreach (object row in resultEnumeration)
+        {
+            Type type = row.GetType();
+
+            // Extrai os valores usando Reflection (ignora se a classe é privada)
+            var successVal = type.GetProperty("Success")?.GetValue(row);
+            var messageVal = type.GetProperty("Message")?.GetValue(row);
+            var responseVal = type.GetProperty("Response")?.GetValue(row);
+
+            var response = new ApiResponse
+            {
+                Success = successVal is bool b && b, // Garante conversão segura para bool
+                Message = messageVal as string,
+                Response = responseVal as string
+            };
+
+            return Ok(response);
+        }
+
+        return StatusCode(500, new ApiResponse
+        {
+            Success = false,
+            Message = "Internal Error: No result returned from DLL."
+        });
+    }
+
+    // ---------------------------------------------------------
+    //  Crypto - Hash
+    // ---------------------------------------------------------
+
+    [HttpPost]
+    public IActionResult HashMD5([FromBody] SingleTextRequest req)
+    {
+        var result = CryptoFunctions.DllHashMD5(new SqlString(req.Text));
+        return ProcessResult(result);
+    }
+
+    [HttpPost]
+    public IActionResult HashSHA1([FromBody] SingleTextRequest req)
+    {
+        var result = CryptoFunctions.DllHashSHA1(new SqlString(req.Text));
+        return ProcessResult(result);
+    }
+
+    [HttpPost]
+    public IActionResult HmacSHA1([FromBody] HmacRequest req)
+    {
+        var result = CryptoFunctions.DllHmacSHA1(new SqlString(req.Data), new SqlString(req.Key));
+        return ProcessResult(result);
+    }
+
+    [HttpPost]
+    public IActionResult HashSHA256([FromBody] SingleTextRequest req)
+    {
+        var result = CryptoFunctions.DllHashSHA256(new SqlString(req.Text));
+        return ProcessResult(result);
+    }
+
+    [HttpPost]
+    public IActionResult HmacSHA256([FromBody] HmacRequest req)
+    {
+        var result = CryptoFunctions.DllHmacSHA256(new SqlString(req.Data), new SqlString(req.Key));
+        return ProcessResult(result);
+    }
+
+    [HttpPost]
+    public IActionResult HashSHA384([FromBody] SingleTextRequest req)
+    {
+        var result = CryptoFunctions.DllHashSHA384(new SqlString(req.Text));
+        return ProcessResult(result);
+    }
+
+    [HttpPost]
+    public IActionResult HmacSHA384([FromBody] HmacRequest req)
+    {
+        var result = CryptoFunctions.DllHmacSHA384(new SqlString(req.Data), new SqlString(req.Key));
+        return ProcessResult(result);
+    }
+
+    [HttpPost]
+    public IActionResult HashSHA512([FromBody] SingleTextRequest req)
+    {
+        var result = CryptoFunctions.DllHashSHA512(new SqlString(req.Text));
+        return ProcessResult(result);
+    }
+
+    [HttpPost]
+    public IActionResult HmacSHA512([FromBody] HmacRequest req)
+    {
+        var result = CryptoFunctions.DllHmacSHA512(new SqlString(req.Data), new SqlString(req.Key));
+        return ProcessResult(result);
+    }
+
+    // ---------------------------------------------------------
+    //  Crypto - AES
+    // ---------------------------------------------------------
+
+    [HttpPost]
+    public IActionResult EncryptAES([FromBody] AesRequest req)
+    {
+        var result = CryptoFunctions.DllEncryptAES(
+            new SqlString(req.Input),
+            new SqlString(req.Password),
+            new SqlInt32(req.Iterations ?? 0));
+
+        return ProcessResult(result);
+    }
+
+    [HttpPost]
+    public IActionResult DecryptAES([FromBody] AesRequest req)
+    {
+        var result = CryptoFunctions.DllDecryptAES(
+            new SqlString(req.Input),
+            new SqlString(req.Password),
+            new SqlInt32(req.Iterations ?? 0));
+
+        return ProcessResult(result);
+    }
+
+    [HttpPost]
+    public IActionResult HashPBKDF2([FromBody] Pbkdf2HashRequest req)
+    {
+        var result = CryptoFunctions.DllHashPBKDF2(
+            new SqlString(req.Password),
+            new SqlString(req.Salt),
+            new SqlInt32(req.Iterations ?? 0),    // 0 = usa default da DLL (100.000)
+            new SqlInt32(req.OutputLength ?? 0)); // 0 = usa default da DLL (32 bytes)
+
+        return ProcessResult(result);
+    }
+
+    [HttpPost]
+    public IActionResult VerifyPBKDF2([FromBody] Pbkdf2VerifyRequest req)
+    {
+        var result = CryptoFunctions.DllVerifyPBKDF2(
+            new SqlString(req.Password),
+            new SqlString(req.Salt),
+            new SqlInt32(req.Iterations ?? 0),
+            new SqlString(req.StoredHash));
+
+        return ProcessResult(result);
+    }
+
+    // ---------------------------------------------------------
+    //  Crypto - JWT
+    // ---------------------------------------------------------
+
+    [HttpPost]
+    public IActionResult JwtGenerateHS256([FromBody] JwtGenerateRequest req)
+    {
+        // Serializa os objetos para JSON string antes de passar para a DLL
+        string headerStr = JsonSerializer.Serialize(req.Header);
+        string payloadStr = JsonSerializer.Serialize(req.Payload);
+
+        var result = CryptoFunctions.DllJwtGenerateHS256(
+            new SqlString(headerStr),
+            new SqlString(payloadStr),
+            new SqlString(req.Secret));
+
+        return ProcessResult(result);
+    }
+
+    [HttpPost]
+    public IActionResult JwtValidateHS256([FromBody] JwtValidateRequest req)
+    {
+        var result = CryptoFunctions.DllJwtValidateSignatureHS256(
+            new SqlString(req.Token),
+            new SqlString(req.Secret),
+            new SqlBoolean(req.ValidateNbf ?? true));
+
+        return ProcessResult(result);
+    }
+
+    // ---------------------------------------------------------
+    //  Normalization
+    // ---------------------------------------------------------
+
+    [HttpPost]
+    public IActionResult NormalizeText([FromBody] SingleTextRequest req)
+    {
+        var result = NormalizationFunctions.DllNormalizeText(new SqlString(req.Text));
+        return ProcessResult(result);
+    }
+
+    // ---------------------------------------------------------
+    //  REGEX
+    // ---------------------------------------------------------
+
+    /*
+      {
+          "Input": "usuario.teste@dominio.com.br",
+          "Pattern": "^[\\w-\\.]+@([\\w-]+\\.)+[\\w-]{2,4}$",
+          "Options": "IgnoreCase",
+          "TimeoutMs": 1000
+       }
+     */
+
+    [HttpPost]
+    public IActionResult RegexIsMatch([FromBody] RegexRequest req)
+    {
+        var result = RegexFunctions.DllRegexIsMatch(
+            new SqlString(req.Input),
+            new SqlString(req.Pattern),
+            new SqlString(req.Options),
+            new SqlInt32(req.TimeoutMs ?? 0)); // 0 = default
+
+        return ProcessResult(result);
+    }
+
+    /*
+         {
+          "Input": "2023-10-01: Início do processo. 2023-10-01: ERRO de conexão. 2023-10-01: Tentativa 2. 2023-10-01: Erro de timeout.",
+          "Pattern": "erro",
+          "Options": "IgnoreCase",
+          "TimeoutMs": 2000
+          }
+     */
+
+    [HttpPost]
+    public IActionResult RegexCount([FromBody] RegexRequest req)
+    {
+        var result = RegexFunctions.DllRegexCount(
+            new SqlString(req.Input),
+            new SqlString(req.Pattern),
+            new SqlString(req.Options),
+            new SqlInt32(req.TimeoutMs ?? 0));
+
+        return ProcessResult(result);
+    }
+
+    /*
+     {
+      "Input": "A data do evento é 2025-12-25.",
+      "Pattern": "(\\d{4})-(\\d{2})-(\\d{2})",
+      "Replacement": "$3/$2/$1",
+      "Options": "None",
+      "TimeoutMs": 1000
+    }
+     */
+
+    [HttpPost]
+    public IActionResult RegexReplace([FromBody] RegexReplaceRequest req)
+    {
+        var result = RegexFunctions.DllRegexReplace(
+            new SqlString(req.Input),
+            new SqlString(req.Pattern),
+            new SqlString(req.Replacement),
+            new SqlString(req.Options),
+            new SqlInt32(req.TimeoutMs ?? 0));
+
+        return ProcessResult(result);
+    }
+
+    /*
+     {
+      "Input": "O status do Pedido #98765 foi atualizado para Enviado.",
+      "Pattern": "Pedido #(?<NumeroPedido>\\d+)",
+      "GroupName": "NumeroPedido",
+      "Options": "None",
+      "TimeoutMs": 1000
+    }
+     */
+    [HttpPost]
+    public IActionResult RegexExtract([FromBody] RegexExtractRequest req)
+    {
+        var result = RegexFunctions.DllRegexExtract(
+            new SqlString(req.Input),
+            new SqlString(req.Pattern),
+            new SqlInt32(req.GroupIndex ?? 0),
+            new SqlString(req.GroupName),
+            new SqlString(req.Options),
+            new SqlInt32(req.TimeoutMs ?? 0));
+
+        return ProcessResult(result);
+    }
+
+    /*
+     {
+      "Text": "Versão final (v1.0) [Estável]"
+     }
+     */
+
+    [HttpPost]
+    public IActionResult RegexEscape([FromBody] SingleTextRequest req)
+    {
+        var result = RegexFunctions.DllRegexEscape(new SqlString(req.Text));
+        return ProcessResult(result);
+    }
+
+    /*
+     {
+      "Input": "Teste de #CSharp e #SQLServer com #Regex",
+      "Pattern": "#\\w+",
+      "Options": "IgnoreCase",
+      "TimeoutMs": 3000
+    }
+     */
+    [HttpPost]
+    public IActionResult RegexMatches([FromBody] RegexRequest req)
+    {
+        // O Response desta chamada será uma string JSON contendo o array de matches
+        var result = RegexFunctions.DllRegexMatches(
+            new SqlString(req.Input),
+            new SqlString(req.Pattern),
+            new SqlString(req.Options),
+            new SqlInt32(req.TimeoutMs ?? 0));
+
+        return ProcessResult(result);
+    }
+
+    /*
+     {
+      "Input": "Maçã, Banana; Uva | Laranja",
+      "Pattern": "[,;|]\\s*",
+      "Limit": 0,
+      "Options": "None",
+      "TimeoutMs": 2000
+    }
+     */
+    [HttpPost]
+    public IActionResult RegexSplit([FromBody] RegexSplitRequest req)
+    {
+        // O Response desta chamada será uma string JSON contendo o array de segmentos
+        var result = RegexFunctions.DllRegexSplit(
+            new SqlString(req.Input),
+            new SqlString(req.Pattern),
+            new SqlInt32(req.Limit ?? 0),
+            new SqlString(req.Options),
+            new SqlInt32(req.TimeoutMs ?? 0));
+
+        return ProcessResult(result);
+    }
+}
+
+// ---------------------------------------------------------
+//  Models / DTOs
+// ---------------------------------------------------------
+namespace TesteDll.Models
+{
+    // Modelo de Resposta Padrão
+    public class ApiResponse
+    {
+        public bool Success { get; set; }
+        public string Message { get; set; }
+        public string Response { get; set; }
+    }
+
+    public class SingleTextRequest
+    {
+        public string Text { get; set; }
+    }
+
+    public class HmacRequest
+    {
+        public string Data { get; set; }
+        public string Key { get; set; }
+    }
+
+    public class AesRequest
+    {
+        public string Input { get; set; } // Plaintext ou Base64 Cipher
+        public string Password { get; set; }
+        public int? Iterations { get; set; }
+    }
+
+    public class JwtGenerateRequest
+    {
+        public object Header { get; set; }
+        public object Payload { get; set; }
+        public string Secret { get; set; }
+    }
+
+    public class JwtValidateRequest
+    {
+        public string Token { get; set; }
+        public string Secret { get; set; }
+        public bool? ValidateNbf { get; set; }
+    }
+
+    public class RegexRequest
+    {
+        public string Input { get; set; }
+        public string Pattern { get; set; }
+        public string Options { get; set; } // "IgnoreCase, Multiline", etc.
+        public int? TimeoutMs { get; set; }
+    }
+
+    public class RegexReplaceRequest : RegexRequest
+    {
+        public string Replacement { get; set; }
+    }
+
+    public class RegexExtractRequest : RegexRequest
+    {
+        public int? GroupIndex { get; set; }
+        public string GroupName { get; set; }
+    }
+
+    public class RegexSplitRequest : RegexRequest
+    {
+        public int? Limit { get; set; }
+    }
+
+    public class Pbkdf2HashRequest
+    {
+        public string Password { get; set; }
+        public string Salt { get; set; }
+        public int? Iterations { get; set; }
+        public int? OutputLength { get; set; }
+    }
+
+    public class Pbkdf2VerifyRequest
+    {
+        public string Password { get; set; }
+        public string Salt { get; set; }
+        public int? Iterations { get; set; }
+        public string StoredHash { get; set; } // O hash em Hex para comparar
+    }
+}
